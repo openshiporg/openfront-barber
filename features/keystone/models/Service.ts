@@ -1,5 +1,5 @@
 import { list } from '@keystone-6/core'
-import { checkbox, integer, relationship, text } from '@keystone-6/core/fields'
+import { checkbox, image, integer, relationship, text } from '@keystone-6/core/fields'
 
 import { permissions } from '../access'
 import { attachOwnProfile, ownProfileFilter } from '../utils/ownership'
@@ -21,6 +21,7 @@ export const Service = list({
     profile: relationship({ ref: 'BarberProfile.services', db: { foreignKey: true, extendPrismaSchema: (schema) => schema.replaceAll('?', '') }, access: { create: () => false, update: () => false } }),
     name: text({ validation: { isRequired: true } }),
     description: text({ ui: { displayMode: 'textarea' } }),
+    photo: image({ storage: 'my_images', ui: { description: 'Upload a business photo. Stored on persistent disk or your configured S3 bucket.' } }),
     photoPath: text({ ui: { description: 'Photo shown with this service: an image address, e.g. /images/barber/clipper-fade.webp or https://…' } }),
     priceCents: integer({ validation: { isRequired: true, min: 0 }, ui: { description: 'Price in cents.' } }),
     durationMinutes: integer({ defaultValue: 30, validation: { isRequired: true, min: 5, max: 600 } }),

@@ -98,6 +98,11 @@ model BarberProfile {
   businessName            String                     @default("")
   slug                    String                     @unique @default("")
   bio                     String                     @default("")
+  photo_id                String?
+  photo_filesize          Int?
+  photo_width             Int?
+  photo_height            Int?
+  photo_extension         String?
   photoPath               String                     @default("")
   phone                   String                     @default("")
   email                   String                     @default("")
@@ -135,6 +140,11 @@ model Service {
   profileId       String        @map("profile")
   name            String        @default("")
   description     String        @default("")
+  photo_id        String?
+  photo_filesize  Int?
+  photo_width     Int?
+  photo_height    Int?
+  photo_extension String?
   photoPath       String        @default("")
   priceCents      Int
   durationMinutes Int           @default(30)

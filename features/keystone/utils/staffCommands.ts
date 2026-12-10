@@ -57,7 +57,7 @@ export async function setupBusiness(prisma: PrismaClient, session: Session | und
     await tx.paymentProvider.create({ data: { profileId: profile.id, name: 'Card online', code: 'pp_stripe', createPaymentFunction: 'stripe', capturePaymentFunction: 'stripe', refundPaymentFunction: 'stripe', getPaymentStatusFunction: 'stripe', generatePaymentLinkFunction: 'stripe', handleWebhookFunction: 'stripe' } })
     await tx.user.update({ where: { id: session.itemId }, data: { onboardingStatus: 'done' } })
     return { slug: profile.slug }
-  })
+  }, { timeout: 30_000, maxWait: 10_000 })
 }
 
 /** Takes payment for a visit: service, products sold, tip. One payment per visit. */
@@ -74,7 +74,7 @@ export async function checkoutAppointment(prisma: PrismaClient, session: Session
     const deposit = a.paymentStatus === 'deposit_paid' ? a.depositCents : 0
     let productsTotal = 0
     for (const line of input.products) {
-      const qty = Math.floor(Number(line.quantity))
+      const qty = Number(line.quantity)
       if (!Number.isInteger(qty) || qty < 1 || qty > 100) throw new CommandError('Product quantity is not valid.')
       const product = await tx.product.findFirst({ where: { id: line.productId, profileId: profile.id, active: true } })
       if (!product) throw new CommandError('A product was not found.')
@@ -89,7 +89,7 @@ export async function checkoutAppointment(prisma: PrismaClient, session: Session
     await tx.appointment.update({ where: { id: a.id }, data: { status: 'completed', paymentStatus: 'paid', priceCents: price } })
     if (a.clientId) await tx.client.update({ where: { id: a.clientId }, data: { lastVisitAt: new Date() } })
     return { due, tip, productsTotal }
-  }, { isolationLevel: 'Serializable' })
+  }, { isolationLevel: 'Serializable', timeout: 30_000, maxWait: 10_000 })
 }
 
 /** No-show: keeps a Stripe deposit; charges nothing else automatically. */

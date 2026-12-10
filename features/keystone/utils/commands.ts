@@ -120,7 +120,7 @@ export async function bookAppointment(prisma: PrismaClient, input: { slug: strin
       },
     })
     return { id: created.id, depositCents: deposit }
-  }, { isolationLevel: 'Serializable' })
+  }, { isolationLevel: 'Serializable', timeout: 30_000, maxWait: 10_000 })
 
   return { appointmentId: appointment.id, token: access.token, depositCents: appointment.depositCents }
 }

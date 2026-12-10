@@ -1,6 +1,6 @@
 ![openfront-barber](.github/logo.svg)
 
-> Openfront Barber is related to [Openfront Barbershop](https://github.com/openshiporg/openfront-barbershop), but they are different products. Barbershop is for a shop owner who has employee barbers; Barber is for the barber who runs their own business. Some barbershop businesses are neither shape exactly, so pick the one that matches how you work.
+> **Why this is separate from [Openfront Barbershop](https://github.com/openshiporg/openfront-barbershop):** Barber serves an independent business with its own clients, prices, bookings and earnings, including a barber who rents a chair inside someone else's shop. Barbershop serves the shop operator: shared chairs, employee schedules, walk-in queues, commissions and payroll. This product should exist because an independent barber's business and data must not depend on the shop's employee model; it is not a second shop-management application.
 
 Openfront Barber is a self-hostable booking, payments and earnings application for the independent barber. Clients book from your own page and can pay a deposit by card. You keep your services, hours, time off, clients, products and tips in one dashboard, and see what you actually keep, including chair rent if you rent a chair.
 
@@ -24,6 +24,24 @@ Open `/dashboard`, create your account, then **Settings** to choose your booking
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fopenshiporg%2Fopenfront-barber&env=DATABASE_URL%2CSESSION_SECRET)
 
+## Development and deployment
+
+- Node.js 22, PostgreSQL, and a random `SESSION_SECRET` of at least 32 characters are required. No built-in session secret is accepted.
+- `npm run migrate:gen -- --name <name>` generates migrations; `npm run migrate` applies committed migrations. Never use `prisma db push`. For development checks use the shared Railway scratch database described in the migration skill, not a customer's database.
+- `npm run build` builds Keystone and Next.js; `npm start` starts production. Set `APP_ORIGIN` to the canonical public HTTPS origin.
+- `node --test tests/*.test.cjs` runs the security and dashboard regression suite; `npx tsc --noEmit` checks types.
+- **Durable uploads:** upload business and service photos under Models. Uploads accept raster images, at most 5 MiB per request. Uploaded photos take precedence over `photoPath`; clearing the upload restores the URL fallback. With no bucket configured, files live in `UPLOADS_DIR` (default `./uploads`) and are served through `/api/images/<generated-name>`. **Mount that directory on persistent disk and back it up with PostgreSQL before deployment.** Do not store it in an ephemeral container filesystem. Multiple replicas require shared storage or S3.
+- To use an existing S3-compatible bucket, configure `S3_BUCKET_NAME`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and optionally `S3_ENDPOINT`. No bucket is provisioned automatically. Signed image URLs are generated when public booking data is read.
+- A cash/card-reader/transfer checkout records the barber's explicit attestation of payment already received; it does not charge a card reader or send a bank transfer. Only the Stripe adapter processes online card deposits. Never represent a cash-ledger QA record as a processed online card payment.
+
+### Where to extend
+
+`app/` contains thin route wrappers; public booking lives in `features/storefront`, operator screens in `features/platform`, data/access rules in `features/keystone/models` and `utils/ownership.ts`. Public and signed-in GraphQL commands are registered in `features/keystone/mutations/index.ts`; booking/Stripe deposit logic lives in `utils/commands.ts`, checkout/setup/earnings in `utils/staffCommands.ts`. Payments use `features/integrations/payment`; image storage is configured in `features/keystone/lib/image-storage.ts`. Add features in these slices, retain profile ownership and transaction boundaries, and add backend tests before new UI.
+
+### Verification status (2026-12-10)
+
+Not publicly launched. A local production build against shared scratch PostgreSQL exercised guest booking → signed-in cash checkout, tip, retail stock decrement, invalid-link refusal, duplicate-checkout refusal, and a real multipart photo upload that survived a server restart. This is not live-launch approval: online Stripe charge/refund, the full working-day review, and deployment on a live box remain gates. No hosting resources were created.
+
 ## The Openfront Ecosystem
 
 Every Openfront is open source and self-hostable.
@@ -38,7 +56,7 @@ Every Openfront is open source and self-hostable.
 | Openfront Rental | Short-term rental bookings and calendars | [openfront-rental](https://github.com/openshiporg/openfront-rental) | [rental.openship.org](https://rental.openship.org) | [Docs](https://docs.openship.org/docs/openfront/rental) |
 | Openfront Salon | Appointments, stylists and services | [openfront-salon](https://github.com/openshiporg/openfront-salon) | [salon.openship.org](https://salon.openship.org) | [Docs](https://docs.openship.org/docs/openfront/salon) |
 | Openfront Barbershop | Bookings, walk-ins and barbers | [openfront-barbershop](https://github.com/openshiporg/openfront-barbershop) | [barbershop.openship.org](https://barbershop.openship.org) | [Docs](https://docs.openship.org/docs/openfront/barbershop) |
-| **Openfront Barber** (this repository) | The barber who runs their own business | [openfront-barber](https://github.com/openshiporg/openfront-barber) | [barber.openship.org](https://barber.openship.org) | Not published yet |
+| **Openfront Barber** (this repository) | The barber who runs their own business | [openfront-barber](https://github.com/openshiporg/openfront-barber) | Not public yet | Not published yet |
 | Openfront Coffee Shop | Café ordering and counter POS | [openfront-coffeeshop](https://github.com/openshiporg/openfront-coffeeshop) | [coffee-shop.openship.org](https://coffee-shop.openship.org) | [Docs](https://docs.openship.org/docs/openfront/coffee-shop) |
 | Openfront Real Estate | Listings, showings and transactions | [openfront-realestate](https://github.com/openshiporg/openfront-realestate) | [real-estate.openship.org](https://real-estate.openship.org) | [Docs](https://docs.openship.org/docs/openfront/real-estate) |
 | Openfront Dealership | Inventory, test drives, deals and service | [openfront-dealership](https://github.com/openshiporg/openfront-dealership) | [dealership.openship.org](https://dealership.openship.org) | [Docs](https://docs.openship.org/docs/openfront/dealership) |

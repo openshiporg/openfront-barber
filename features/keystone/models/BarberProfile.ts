@@ -1,5 +1,5 @@
 import { list } from '@keystone-6/core'
-import { checkbox, integer, relationship, select, text } from '@keystone-6/core/fields'
+import { checkbox, image, integer, relationship, select, text } from '@keystone-6/core/fields'
 
 import { permissions } from '../access'
 import { ownerFilter } from '../utils/ownership'
@@ -25,6 +25,7 @@ export const BarberProfile = list({
       ui: { description: 'Your booking page address: /book/<this>.' },
     }),
     bio: text({ ui: { displayMode: 'textarea' } }),
+    photo: image({ storage: 'my_images', ui: { description: 'Upload a business photo. Stored on persistent disk or your configured S3 bucket.' } }),
     photoPath: text({ ui: { description: 'Photo on your booking page: an image address, e.g. /images/barber/barber-at-work.webp or https://…' } }),
     phone: text(),
     email: text(),

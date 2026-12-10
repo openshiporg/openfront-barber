@@ -20,14 +20,18 @@ const run = async <T>(work: () => Promise<T>) => {
   }
 }
 
-async function publicBusiness(prisma: PrismaClient, where: { slug: string }) {
+async function publicBusiness(c: Ctx, where: { slug: string }) {
+  const prisma = c.prisma
+  const photoUrl = (row: { photo_id?: string | null; photo_extension?: string | null; photoPath: string | null }) => row.photo_id && row.photo_extension
+    ? c.images('my_images').getUrl(row.photo_id, row.photo_extension as 'jpg' | 'png' | 'webp' | 'gif')
+    : Promise.resolve(row.photoPath)
   const p = await prisma.barberProfile.findUnique({ where, include: { services: { where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }, weeklyHours: true } })
   if (!p) return null
   const takesDeposits = Boolean(await depositProvider(prisma, p.id))
   return {
-    slug: p.slug, businessName: p.businessName, bio: p.bio, photoPath: p.photoPath, phone: p.phone, location: p.location, timezone: p.timezone, bookingOpen: p.bookingOpen, currencyCode: p.currencyCode,
+    slug: p.slug, businessName: p.businessName, bio: p.bio, photoPath: await photoUrl(p), phone: p.phone, location: p.location, timezone: p.timezone, bookingOpen: p.bookingOpen, currencyCode: p.currencyCode,
     maxAdvanceDays: p.maxAdvanceDays, cancellationWindowHours: p.cancellationWindowHours, unpaidHoldHours: p.unpaidHoldHours,
-    services: p.services.map((s) => ({ id: s.id, name: s.name, description: s.description, photoPath: s.photoPath, priceCents: s.priceCents, durationMinutes: s.durationMinutes, depositCents: takesDeposits ? s.depositCents : 0 })),
+    services: await Promise.all(p.services.map(async (s) => ({ id: s.id, name: s.name, description: s.description, photoPath: await photoUrl(s), priceCents: s.priceCents, durationMinutes: s.durationMinutes, depositCents: takesDeposits ? s.depositCents : 0 }))),
     hours: p.weeklyHours.map((h) => ({ dayOfWeek: h.dayOfWeek, isWorking: h.isWorking, startMinute: h.startMinute, endMinute: h.endMinute })),
   }
 }
@@ -62,11 +66,11 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
     resolvers: {
       Query: {
         redirectToInit,
-        publicBusiness: (_r: unknown, { slug }: { slug: string }, c: Ctx) => publicBusiness(c.prisma, { slug }),
+        publicBusiness: (_r: unknown, { slug }: { slug: string }, c: Ctx) => publicBusiness(c, { slug }),
         // The home page shows the first barber who set up a booking page on this deployment.
         homeBusiness: async (_r: unknown, _a: unknown, c: Ctx) => {
           const first = await c.prisma.barberProfile.findFirst({ where: { bookingOpen: true }, orderBy: { createdAt: 'asc' }, select: { slug: true } })
-          return first ? publicBusiness(c.prisma, { slug: first.slug }) : null
+          return first ? publicBusiness(c, { slug: first.slug }) : null
         },
         publicSlots: (_r: unknown, a: { slug: string; serviceId: string; date: string }, c: Ctx) => run(async () => {
           // Reading times is when bookings past the unpaid hold are released (there is no job runner).

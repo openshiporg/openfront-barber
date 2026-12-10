@@ -14,7 +14,7 @@ export const config = {
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const contentType = req.headers["content-type"];
   if (contentType?.startsWith("multipart/form-data")) {
-    req.body = await processRequest(req, res);
+    req.body = await processRequest(req, res, { maxFileSize: 5 * 1024 * 1024, maxFiles: 1 });
   }
 
   return createYoga({

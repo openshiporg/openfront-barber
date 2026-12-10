@@ -104,8 +104,8 @@ function form(values) {
   for (const [key, value] of Object.entries(values)) if (value !== void 0 && value !== "") body.append(key, String(value));
   return body;
 }
-async function stripe(path, init = {}) {
-  const response = await fetch(`${API}${path}`, {
+async function stripe(path2, init = {}) {
+  const response = await fetch(`${API}${path2}`, {
     method: init.method || "GET",
     headers: {
       Authorization: `Bearer ${secretKey()}`,
@@ -688,6 +688,7 @@ var BarberProfile = (0, import_core7.list)({
       ui: { description: "Your booking page address: /book/<this>." }
     }),
     bio: (0, import_fields6.text)({ ui: { displayMode: "textarea" } }),
+    photo: (0, import_fields6.image)({ storage: "my_images", ui: { description: "Upload a business photo. Stored on persistent disk or your configured S3 bucket." } }),
     photoPath: (0, import_fields6.text)({ ui: { description: "Photo on your booking page: an image address, e.g. /images/barber/barber-at-work.webp or https://\u2026" } }),
     phone: (0, import_fields6.text)(),
     email: (0, import_fields6.text)(),
@@ -753,6 +754,7 @@ var Service = (0, import_core8.list)({
     profile: (0, import_fields7.relationship)({ ref: "BarberProfile.services", db: { foreignKey: true, extendPrismaSchema: (schema) => schema.replaceAll("?", "") }, access: { create: () => false, update: () => false } }),
     name: (0, import_fields7.text)({ validation: { isRequired: true } }),
     description: (0, import_fields7.text)({ ui: { displayMode: "textarea" } }),
+    photo: (0, import_fields7.image)({ storage: "my_images", ui: { description: "Upload a business photo. Stored on persistent disk or your configured S3 bucket." } }),
     photoPath: (0, import_fields7.text)({ ui: { description: "Photo shown with this service: an image address, e.g. /images/barber/clipper-fade.webp or https://\u2026" } }),
     priceCents: (0, import_fields7.integer)({ validation: { isRequired: true, min: 0 }, ui: { description: "Price in cents." } }),
     durationMinutes: (0, import_fields7.integer)({ defaultValue: 30, validation: { isRequired: true, min: 5, max: 600 } }),
@@ -1420,7 +1422,7 @@ async function releaseUnpaidHolds(prisma, profileId, appointmentId) {
     if ((await settleDeposit(prisma, a).catch(() => ({ paid: false }))).paid) continue;
     const done = await prisma.appointment.updateMany({
       where: { id: a.id, ...UNPAID_HOLD },
-      data: { status: "cancelled", cancellationReason: `Deposit not paid within ${profile.unpaidHoldHours} hours; time released` }
+      data: { status: "cancelled", cancellationReason: `Deposit not paid within ${profile.unpaidHoldHours} ${profile.unpaidHoldHours === 1 ? "hour" : "hours"}; time released` }
     });
     if (!done.count) continue;
     released++;
@@ -1504,7 +1506,7 @@ async function bookAppointment(prisma, input) {
       }
     });
     return { id: created.id, depositCents: deposit };
-  }, { isolationLevel: "Serializable" });
+  }, { isolationLevel: "Serializable", timeout: 3e4, maxWait: 1e4 });
   return { appointmentId: appointment.id, token: access.token, depositCents: appointment.depositCents };
 }
 async function ownedByToken(db, id, token) {
@@ -1681,7 +1683,7 @@ async function setupBusiness(prisma, session, input) {
     await tx.paymentProvider.create({ data: { profileId: profile.id, name: "Card online", code: "pp_stripe", createPaymentFunction: "stripe", capturePaymentFunction: "stripe", refundPaymentFunction: "stripe", getPaymentStatusFunction: "stripe", generatePaymentLinkFunction: "stripe", handleWebhookFunction: "stripe" } });
     await tx.user.update({ where: { id: session.itemId }, data: { onboardingStatus: "done" } });
     return { slug: profile.slug };
-  });
+  }, { timeout: 3e4, maxWait: 1e4 });
 }
 async function checkoutAppointment(prisma, session, input) {
   if (!METHODS.includes(input.method)) throw new CommandError("Choose how the client paid.");
@@ -1696,7 +1698,7 @@ async function checkoutAppointment(prisma, session, input) {
     const deposit = a.paymentStatus === "deposit_paid" ? a.depositCents : 0;
     let productsTotal = 0;
     for (const line of input.products) {
-      const qty = Math.floor(Number(line.quantity));
+      const qty = Number(line.quantity);
       if (!Number.isInteger(qty) || qty < 1 || qty > 100) throw new CommandError("Product quantity is not valid.");
       const product = await tx.product.findFirst({ where: { id: line.productId, profileId: profile.id, active: true } });
       if (!product) throw new CommandError("A product was not found.");
@@ -1711,7 +1713,7 @@ async function checkoutAppointment(prisma, session, input) {
     await tx.appointment.update({ where: { id: a.id }, data: { status: "completed", paymentStatus: "paid", priceCents: price } });
     if (a.clientId) await tx.client.update({ where: { id: a.clientId }, data: { lastVisitAt: /* @__PURE__ */ new Date() } });
     return { due, tip, productsTotal };
-  }, { isolationLevel: "Serializable" });
+  }, { isolationLevel: "Serializable", timeout: 3e4, maxWait: 1e4 });
 }
 async function markNoShow(prisma, session, appointmentId) {
   return prisma.$transaction(async (tx) => {
@@ -1767,7 +1769,9 @@ var run = async (work) => {
     return fail(error);
   }
 };
-async function publicBusiness(prisma, where) {
+async function publicBusiness(c, where) {
+  const prisma = c.prisma;
+  const photoUrl = (row) => row.photo_id && row.photo_extension ? c.images("my_images").getUrl(row.photo_id, row.photo_extension) : Promise.resolve(row.photoPath);
   const p = await prisma.barberProfile.findUnique({ where, include: { services: { where: { active: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }, weeklyHours: true } });
   if (!p) return null;
   const takesDeposits = Boolean(await depositProvider(prisma, p.id));
@@ -1775,7 +1779,7 @@ async function publicBusiness(prisma, where) {
     slug: p.slug,
     businessName: p.businessName,
     bio: p.bio,
-    photoPath: p.photoPath,
+    photoPath: await photoUrl(p),
     phone: p.phone,
     location: p.location,
     timezone: p.timezone,
@@ -1784,7 +1788,7 @@ async function publicBusiness(prisma, where) {
     maxAdvanceDays: p.maxAdvanceDays,
     cancellationWindowHours: p.cancellationWindowHours,
     unpaidHoldHours: p.unpaidHoldHours,
-    services: p.services.map((s) => ({ id: s.id, name: s.name, description: s.description, photoPath: s.photoPath, priceCents: s.priceCents, durationMinutes: s.durationMinutes, depositCents: takesDeposits ? s.depositCents : 0 })),
+    services: await Promise.all(p.services.map(async (s) => ({ id: s.id, name: s.name, description: s.description, photoPath: await photoUrl(s), priceCents: s.priceCents, durationMinutes: s.durationMinutes, depositCents: takesDeposits ? s.depositCents : 0 }))),
     hours: p.weeklyHours.map((h) => ({ dayOfWeek: h.dayOfWeek, isWorking: h.isWorking, startMinute: h.startMinute, endMinute: h.endMinute }))
   };
 }
@@ -1818,11 +1822,11 @@ function extendGraphqlSchema(baseSchema) {
     resolvers: {
       Query: {
         redirectToInit: redirectToInit_default,
-        publicBusiness: (_r, { slug }, c) => publicBusiness(c.prisma, { slug }),
+        publicBusiness: (_r, { slug }, c) => publicBusiness(c, { slug }),
         // The home page shows the first barber who set up a booking page on this deployment.
         homeBusiness: async (_r, _a, c) => {
           const first = await c.prisma.barberProfile.findFirst({ where: { bookingOpen: true }, orderBy: { createdAt: "asc" }, select: { slug: true } });
-          return first ? publicBusiness(c.prisma, { slug: first.slug }) : null;
+          return first ? publicBusiness(c, { slug: first.slug }) : null;
         },
         publicSlots: (_r, a, c) => run(async () => {
           const owner = await c.prisma.barberProfile.findUnique({ where: { slug: a.slug }, select: { id: true } });
@@ -1948,20 +1952,38 @@ function withMcpBearerSessions(strategy, listKey = "User") {
   };
 }
 
+// features/keystone/lib/image-storage.ts
+var import_node_path = __toESM(require("node:path"));
+var import_node_fs = require("node:fs");
+var uploadDirectory = import_node_path.default.resolve(process.env.UPLOADS_DIR || "uploads");
+if (!process.env.S3_BUCKET_NAME) (0, import_node_fs.mkdirSync)(uploadDirectory, { recursive: true });
+var imageStorage = process.env.S3_BUCKET_NAME ? {
+  kind: "s3",
+  type: "image",
+  bucketName: process.env.S3_BUCKET_NAME,
+  region: process.env.S3_REGION || "us-east-1",
+  accessKeyId: process.env.S3_ACCESS_KEY_ID,
+  secretAccessKey: process.env.S3_SECRET_ACCESS_KEY,
+  endpoint: process.env.S3_ENDPOINT,
+  signed: { expiry: 3600 },
+  forcePathStyle: !process.env.S3_ENDPOINT?.includes("storageapi.dev")
+} : {
+  kind: "local",
+  type: "image",
+  storagePath: uploadDirectory,
+  generateUrl: (file) => `/api/images${file}`,
+  serverRoute: null
+};
+
 // features/keystone/index.ts
-var databaseURL = process.env.DATABASE_URL || "file:./keystone.db";
+var databaseURL = process.env.DATABASE_URL;
+if (!databaseURL) throw new Error("Set DATABASE_URL to a PostgreSQL database.");
+if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) throw new Error("Set SESSION_SECRET to at least 32 random characters.");
 var sessionConfig = {
   maxAge: 60 * 60 * 24 * 360,
   // How long they stay signed in?
-  secret: process.env.SESSION_SECRET || "this secret should only be used in testing"
+  secret: process.env.SESSION_SECRET
 };
-var {
-  S3_BUCKET_NAME: bucketName = "keystone-test",
-  S3_REGION: region = "ap-southeast-2",
-  S3_ACCESS_KEY_ID: accessKeyId = "keystone",
-  S3_SECRET_ACCESS_KEY: secretAccessKey = "keystone",
-  S3_ENDPOINT: endpoint = "https://sfo3.digitaloceanspaces.com"
-} = process.env;
 var { withAuth } = (0, import_auth.createAuth)({
   listKey: "User",
   identityField: "email",
@@ -2019,17 +2041,7 @@ var keystone_default = withAuth(
     },
     lists: models,
     storage: {
-      my_images: {
-        kind: "s3",
-        type: "image",
-        bucketName,
-        region,
-        accessKeyId,
-        secretAccessKey,
-        endpoint,
-        signed: { expiry: 5e3 },
-        forcePathStyle: true
-      }
+      my_images: imageStorage
     },
     ui: {
       isAccessAllowed: ({ session }) => session?.data.role?.canAccessDashboard ?? false
