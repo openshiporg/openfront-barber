@@ -4,6 +4,16 @@
 
 Openfront Barber is a self-hostable booking, payments and earnings application for the independent barber. Clients book from your own page and can pay a deposit by card. You keep your services, hours, time off, clients, products and tips in one dashboard, and see what you actually keep, including chair rent if you rent a chair.
 
+## Demo
+
+| | |
+|---|---|
+| **Product** | [Openfront Barber](https://openship.org/products/openfront-barber) |
+| **Storefront** | [barber.openship.org](https://barber.openship.org) |
+| **Dashboard** | [barber.openship.org/dashboard](https://barber.openship.org/dashboard) |
+| **User** | `barber@openship.org` |
+| **Password** | `MNrYj95SYYKaxqxIu-09cuq7wpHJ4kEB6Pg` |
+
 ## What you get
 
 - **Your booking page** at `/book/your-address`: services, open times from your own hours and time off, and no double booking.
