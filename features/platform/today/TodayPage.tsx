@@ -2,19 +2,27 @@ import { PageContainer } from '@/features/dashboard/components/PageContainer'
 import { keystoneClient } from '@/features/dashboard/lib/keystoneClient'
 import { Notice, money } from '../lib/ui'
 import { TodayControls } from './TodayControls'
+import { RefundControls } from './RefundControls'
 import Link from 'next/link'
 
 type Row = { id: string; startsAt: string; serviceNameSnapshot: string | null; priceCents: number; depositCents: number; status: string; paymentStatus: string; source: string; clientNotes: string | null; client: { fullName: string | null; phone: string | null; preferences: string | null } | null }
+type Done = { id: string; startsAt: string; serviceNameSnapshot: string | null; paymentStatus: string; client: { fullName: string | null } | null; payments: Array<{ kind: string; amountCents: number; productsCents: number; tipCents: number; method: string; reason: string | null }>; productSales: Array<{ id: string }> }
+const sum = (rows: Done['payments']) => rows.reduce((n, r) => n + r.amountCents + r.productsCents + r.tipCents, 0)
 
 const crumbs = [{ type: 'link' as const, label: 'Dashboard', href: '/dashboard' }, { type: 'page' as const, label: 'Today' }]
 
 export default async function TodayPage() {
-  const result = await keystoneClient<{ barberProfiles: Array<{ businessName: string; slug: string; timezone: string }>; appointments: Row[]; products: Array<{ id: string; name: string; priceCents: number; stock: number }> }>(`
+  const result = await keystoneClient<{ barberProfiles: Array<{ businessName: string; slug: string; timezone: string }>; appointments: Row[]; completed: Done[]; products: Array<{ id: string; name: string; priceCents: number; stock: number }> }>(`
     query {
       barberProfiles { businessName slug timezone }
       appointments(where: { status: { in: [requested, confirmed] } }, orderBy: { startsAt: asc }, take: 60) {
         id startsAt serviceNameSnapshot priceCents depositCents status paymentStatus source clientNotes
         client { fullName phone preferences }
+      }
+      completed: appointments(where: { status: { equals: completed } }, orderBy: { startsAt: desc }, take: 15) {
+        id startsAt serviceNameSnapshot paymentStatus client { fullName }
+        payments(where: { status: { equals: paid } }) { kind amountCents productsCents tipCents method reason }
+        productSales { id }
       }
       products(where: { active: { equals: true } }, orderBy: { name: asc }) { id name priceCents stock }
     }`)
@@ -33,6 +41,7 @@ export default async function TodayPage() {
   const day = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(iso))
   const time = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
   const rows = result.success ? result.data.appointments : []
+  const completed = result.success ? result.data.completed : []
   const products = result.success ? result.data.products : []
   return (
     <PageContainer title="Today" breadcrumbs={crumbs}>
@@ -57,6 +66,25 @@ export default async function TodayPage() {
             ))}
           </ul>
         )}
+        {completed.length ? (
+          <div className="grid gap-3">
+            <h2 className="text-lg font-semibold tracking-tight">Completed visits</h2>
+            <ul className="grid gap-3">
+              {completed.map((a) => {
+                const paid = sum(a.payments.filter((p) => p.kind !== 'refund')); const back = sum(a.payments.filter((p) => p.kind === 'refund'))
+                return (
+                  <li key={a.id} className="grid min-w-0 gap-2 rounded-md border p-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="min-w-0 font-medium">{day(a.startsAt)} · {time(a.startsAt)} · {a.serviceNameSnapshot || 'Appointment'} · {a.client?.fullName || 'Client'}</p>
+                      <p className="text-sm tabular-nums">Paid {money(paid)}{back ? ` · Refunded ${money(back)}` : ''}</p>
+                    </div>
+                    <RefundControls id={a.id} remainingCents={paid - back} hasProducts={a.productSales.length > 0} />
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ) : null}
       </div>
     </PageContainer>
   )

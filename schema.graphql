@@ -1504,6 +1504,7 @@ enum AppointmentPaymentStatusType {
   unpaid
   deposit_paid
   paid
+  partially_refunded
   refunded
 }
 
@@ -1809,6 +1810,11 @@ type Payment {
   tipCents: Int
   productsCents: Int
   providerReference: String
+  refundOf: Payment
+  refunds(where: PaymentWhereInput! = {}, orderBy: [PaymentOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PaymentWhereUniqueInput): [Payment!]
+  refundsCount(where: PaymentWhereInput! = {}): Int
+  reason: String
+  idempotencyKey: String
   paidAt: DateTime
   createdAt: DateTime
   updatedAt: DateTime
@@ -1835,6 +1841,7 @@ enum PaymentStatusType {
 
 input PaymentWhereUniqueInput {
   id: ID
+  idempotencyKey: String
 }
 
 input PaymentWhereInput {
@@ -1851,6 +1858,10 @@ input PaymentWhereInput {
   tipCents: IntFilter
   productsCents: IntFilter
   providerReference: StringFilter
+  refundOf: PaymentWhereInput
+  refunds: PaymentManyRelationFilter
+  reason: StringFilter
+  idempotencyKey: StringNullableFilter
   paidAt: DateTimeNullableFilter
   createdAt: DateTimeFilter
   updatedAt: DateTimeFilter
@@ -1886,6 +1897,8 @@ input PaymentOrderByInput {
   tipCents: OrderDirection
   productsCents: OrderDirection
   providerReference: OrderDirection
+  reason: OrderDirection
+  idempotencyKey: OrderDirection
   paidAt: OrderDirection
   createdAt: OrderDirection
   updatedAt: OrderDirection
@@ -1901,9 +1914,19 @@ input PaymentUpdateInput {
   tipCents: Int
   productsCents: Int
   providerReference: String
+  refundOf: PaymentRelateToOneForUpdateInput
+  refunds: PaymentRelateToManyForUpdateInput
+  reason: String
+  idempotencyKey: String
   paidAt: DateTime
   createdAt: DateTime
   updatedAt: DateTime
+}
+
+input PaymentRelateToOneForUpdateInput {
+  create: PaymentCreateInput
+  connect: PaymentWhereUniqueInput
+  disconnect: Boolean
 }
 
 input PaymentUpdateArgs {
@@ -1921,9 +1944,18 @@ input PaymentCreateInput {
   tipCents: Int
   productsCents: Int
   providerReference: String
+  refundOf: PaymentRelateToOneForCreateInput
+  refunds: PaymentRelateToManyForCreateInput
+  reason: String
+  idempotencyKey: String
   paidAt: DateTime
   createdAt: DateTime
   updatedAt: DateTime
+}
+
+input PaymentRelateToOneForCreateInput {
+  create: PaymentCreateInput
+  connect: PaymentWhereUniqueInput
 }
 
 type PaymentProvider {
@@ -2357,6 +2389,7 @@ type Mutation {
   checkOutAppointment(appointmentId: ID!, method: String!, tipCents: Int, priceCents: Int, products: [SaleLineInput!]): CommandResult!
   markAppointmentNoShow(appointmentId: ID!): CommandResult!
   cancelAppointmentAsBarber(appointmentId: ID!, reason: String): CommandResult!
+  refundCompletedVisit(appointmentId: ID!, amountCents: Int!, reason: String!, idempotencyKey: String!, restock: Boolean): CommandResult!
 }
 
 union UserAuthenticationWithPasswordResult = UserAuthenticationWithPasswordSuccess | UserAuthenticationWithPasswordFailure

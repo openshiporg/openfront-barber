@@ -307,12 +307,18 @@ model Payment {
   tipCents          Int               @default(0)
   productsCents     Int               @default(0)
   providerReference String            @default("")
+  refundOf          Payment?          @relation("Payment_refundOf", fields: [refundOfId], references: [id])
+  refundOfId        String?           @map("refundOf")
+  refunds           Payment[]         @relation("Payment_refundOf")
+  reason            String            @default("")
+  idempotencyKey    String?           @unique
   paidAt            DateTime?         @default(now())
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @default(now()) @updatedAt
 
   @@index([profileId])
   @@index([appointmentId])
+  @@index([refundOfId])
 }
 
 model PaymentProvider {
@@ -421,6 +427,7 @@ enum AppointmentPaymentStatusType {
   unpaid
   deposit_paid
   paid
+  partially_refunded
   refunded
 }
 

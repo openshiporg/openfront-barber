@@ -7,7 +7,7 @@ import redirectToInit from './redirectToInit'
 import type { Session } from '../access'
 import { CommandError, fail, ok, requireOwnProfile } from '../utils/business'
 import { bookAppointment, cancelByClient, confirmDeposit, depositProvider, publicSlots, readBooking, releaseUnpaidHolds, startDepositCheckout } from '../utils/commands'
-import { cancelByBarber, checkoutAppointment, earnings, markNoShow, setupBusiness } from '../utils/staffCommands'
+import { cancelByBarber, checkoutAppointment, earnings, markNoShow, refundVisit, setupBusiness } from '../utils/staffCommands'
 
 const graphql = String.raw
 
@@ -61,6 +61,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         checkOutAppointment(appointmentId: ID!, method: String!, tipCents: Int, priceCents: Int, products: [SaleLineInput!]): CommandResult!
         markAppointmentNoShow(appointmentId: ID!): CommandResult!
         cancelAppointmentAsBarber(appointmentId: ID!, reason: String): CommandResult!
+        refundCompletedVisit(appointmentId: ID!, amountCents: Int!, reason: String!, idempotencyKey: String!, restock: Boolean): CommandResult!
       }
     `,
     resolvers: {
@@ -97,6 +98,8 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
           run(() => checkoutAppointment(c.prisma, c.session, { appointmentId: a.appointmentId, method: a.method, tipCents: a.tipCents ?? 0, priceCents: a.priceCents ?? undefined, products: a.products ?? [] })),
         markAppointmentNoShow: (_r: unknown, a: { appointmentId: string }, c: Ctx) => run(() => markNoShow(c.prisma, c.session, a.appointmentId)),
         cancelAppointmentAsBarber: (_r: unknown, a: { appointmentId: string; reason?: string }, c: Ctx) => run(() => cancelByBarber(c.prisma, c.session, a.appointmentId, a.reason ?? '')),
+        refundCompletedVisit: (_r: unknown, a: { appointmentId: string; amountCents: number; reason: string; idempotencyKey: string; restock?: boolean }, c: Ctx) =>
+          run(() => refundVisit(c.prisma, c.session, { appointmentId: a.appointmentId, amountCents: a.amountCents, reason: a.reason, idempotencyKey: a.idempotencyKey, restock: a.restock ?? false })),
       },
     },
   })

@@ -3,7 +3,7 @@ import { command } from '../lib/request'
 import { Notice, money } from '../lib/ui'
 import Link from 'next/link'
 
-type Earnings = { servicesCents: number; tipsCents: number; productsCents: number; visits: number; rentCents: number; byMethod: Array<{ method: string; cents: number }> }
+type Earnings = { servicesCents: number; tipsCents: number; productsCents: number; refundedCents: number; visits: number; rentCents: number; byMethod: Array<{ method: string; cents: number }> }
 const crumbs = [{ type: 'link' as const, label: 'Dashboard', href: '/dashboard' }, { type: 'page' as const, label: 'Earnings' }]
 const ranges = [{ key: 'week', label: 'Last 7 days', days: 7 }, { key: 'month', label: 'Last 30 days', days: 30 }, { key: 'year', label: 'Last 365 days', days: 365 }]
 const methodLabel: Record<string, string> = { cash: 'Cash', card: 'Card', transfer: 'Zelle / Venmo / Cash App', stripe: 'Online (Stripe)' }
@@ -24,7 +24,7 @@ export default async function EarningsPage({ searchParams }: { searchParams?: Pr
         {!result.success || !e ? <Notice tone="alert">{result.error || 'Earnings could not be loaded.'}</Notice> : (
           <>
             <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border md:grid-cols-4">
-              {[['Services', money(e.servicesCents)], ['Tips', money(e.tipsCents)], ['Products', money(e.productsCents)], ['Visits', String(e.visits)]].map(([k, v]) => (
+              {[['Services', money(e.servicesCents)], ['Tips', money(e.tipsCents)], ['Products', money(e.productsCents)], ['Visits', String(e.visits)], ...(e.refundedCents ? [['Refunded (already taken off)', money(e.refundedCents)]] : [])].map(([k, v]) => (
                 <div key={k} className="bg-background px-4 py-3"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="text-lg font-semibold tabular-nums">{v}</dd></div>
               ))}
             </dl>

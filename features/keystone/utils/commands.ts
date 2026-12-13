@@ -143,12 +143,14 @@ export async function readBooking(db: Db, id: string, token: string) {
   // A client whose browser never came back from Stripe has still paid; read any open Checkout back.
   if (a.paymentStatus === 'unpaid' && a.depositCents > 0 && (await settleDeposit(db, a).catch(() => ({ paid: false }))).paid) a = await ownedByToken(db, id, token)
   if (a.status === 'requested' && (await releaseUnpaidHolds(db as PrismaClient, a.profileId, a.id))) a = await ownedByToken(db, id, token)
+  const refunded = await db.payment.aggregate({ where: { appointmentId: a.id, kind: 'refund', status: 'paid' }, _sum: { amountCents: true, productsCents: true, tipCents: true } })
+  const refundedCents = (refunded._sum.amountCents ?? 0) + (refunded._sum.productsCents ?? 0) + (refunded._sum.tipCents ?? 0)
   const waiting = a.status === 'requested' && a.paymentStatus === 'unpaid' && a.depositCents > 0 && a.source === 'online'
   return {
     holdEndsAt: waiting ? holdEndsAt(a.createdAt, a.profile.unpaidHoldHours).toISOString() : null,
     released: a.status === 'cancelled' && Boolean(a.cancellationReason?.startsWith('Deposit not paid')),
     id: a.id, status: a.status, paymentStatus: a.paymentStatus, startsAt: a.startsAt.toISOString(), serviceName: a.serviceNameSnapshot,
-    priceCents: a.priceCents, depositCents: a.depositCents, businessName: a.profile.businessName, location: a.profile.location,
+    priceCents: a.priceCents, depositCents: a.depositCents, refundedCents, businessName: a.profile.businessName, location: a.profile.location,
     phone: a.profile.phone, timezone: a.profile.timezone, canPayDeposit: a.paymentStatus === 'unpaid' && a.depositCents > 0 && OPEN.includes(a.status as never) && Boolean(await depositProvider(db, a.profileId)),
   }
 }

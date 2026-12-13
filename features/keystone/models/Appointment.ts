@@ -55,6 +55,7 @@ export const Appointment = list({
         { label: 'Unpaid', value: 'unpaid' },
         { label: 'Deposit paid', value: 'deposit_paid' },
         { label: 'Paid', value: 'paid' },
+        { label: 'Partly refunded', value: 'partially_refunded' },
         { label: 'Refunded', value: 'refunded' },
       ],
       defaultValue: 'unpaid',
