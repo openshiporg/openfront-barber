@@ -22,12 +22,19 @@ export function BookingFlow({ slug, timezone, currency, maxAdvanceDays, services
   const [pending, start] = useTransition()
   const service = services.find((s) => s.id === serviceId)
 
+  const [slotError, setSlotError] = useState('')
+  const [attempt, retry] = useState(0)
   useEffect(() => {
     let live = true
     setSlots(null); setSlot('')
-    if (serviceId && date) loadSlots(slug, serviceId, date).then((r) => { if (live) { setSlots(r.success ? r.data ?? [] : []); if (!r.success) setError(r.error) } })
+    setSlotError('')
+    if (serviceId && date) loadSlots(slug, serviceId, date).then((r) => {
+      if (!live) return
+      if (r.success) setSlots(r.data ?? [])
+      else setSlotError(r.error || 'Could not load times.')
+    }).catch(() => { if (live) setSlotError('Could not load times.') })
     return () => { live = false }
-  }, [slug, serviceId, date])
+  }, [slug, serviceId, date, attempt])
 
   const time = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
 
@@ -60,7 +67,9 @@ export function BookingFlow({ slug, timezone, currency, maxAdvanceDays, services
       <Field label="Day"><input type="date" value={date} min={today} max={maxDate} onChange={(e) => setDate(e.target.value)} className={inputClass} required /></Field>
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">Time</legend>
-        {slots === null ? <p className="text-sm text-muted-foreground">Loading times…</p> : slots.length === 0 ? <p className="text-sm text-muted-foreground">No times open this day. Try another day.</p> : (
+        {!serviceId || !date ? <p>Choose a service and day.</p> : slotError ? (
+          <div role="alert">{slotError} <Btn type="button" onClick={() => retry(v => v + 1)}>Try again</Btn></div>
+        ) : slots === null ? <p role="status" className="text-sm text-muted-foreground">Loading times…</p> : slots.length === 0 ? <p className="text-sm text-muted-foreground">No times open this day. Try another day.</p> : (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
             {slots.map((iso) => (
               <button key={iso} type="button" aria-pressed={slot === iso} onClick={() => setSlot(iso)} className={`h-11 rounded-md border text-sm tabular-nums ${slot === iso ? 'border-foreground bg-foreground text-background' : 'hover:bg-muted'}`}>{time(iso)}</button>
