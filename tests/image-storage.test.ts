@@ -1,25 +1,58 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { writeFile, unlink } from 'node:fs/promises'
+import { lstat, mkdtemp, open, rmdir, unlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { GET } from '../app/api/images/[filename]/route'
-import { uploadDirectory } from '../features/keystone/lib/image-storage'
 
-const request = (filename: string) => GET(new Request('https://barber.invalid'), { params: Promise.resolve({ filename }) })
-
+// Node's test runner isolates this file in its own process. Storage resolves
+// its directory at import time, so never load the route before setting it.
 test('local storage is created and serves only generated raster names', async () => {
-  if (process.env.S3_BUCKET_NAME) return
+  const previousDir = process.env.UPLOADS_DIR
+  const previousBucket = process.env.S3_BUCKET_NAME
+  const root = await mkdtemp(path.join(path.resolve(tmpdir()), 'barber-images-'))
+  const dir = path.join(root, 'uploads')
   const name = 'storage-regression.webp'
-  const bytes = Buffer.from('persistent raster bytes')
-  await writeFile(path.join(uploadDirectory, name), bytes)
+  const file = path.join(dir, name)
   try {
-    const response = await request(name)
-    assert.equal(response.status, 200)
-    assert.equal(response.headers.get('Content-Type'), 'image/webp')
-    assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff')
-    assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes)
-    for (const invalid of ['../package.json', '%2e%2e%2fsecret.webp', 'active.svg', 'file.html', 'missing.webp']) {
-      assert.equal((await request(invalid)).status, 404)
+    process.env.UPLOADS_DIR = dir
+    delete process.env.S3_BUCKET_NAME
+    const { uploadDirectory } = await import('../features/keystone/lib/image-storage')
+    assert.equal(uploadDirectory, dir)
+    const directory = await lstat(dir)
+    assert.ok(directory.isDirectory())
+    try {
+      const { GET } = await import('../app/api/images/[filename]/route')
+      const request = (filename: string) => GET(new Request('https://barber.invalid'), { params: Promise.resolve({ filename }) })
+      const bytes = Buffer.from('persistent raster bytes')
+      const handle = await open(file, 'wx', 0o600)
+      try {
+        await handle.writeFile(bytes)
+        const response = await request(name)
+        assert.equal(response.status, 200)
+        assert.equal(response.headers.get('Content-Type'), 'image/webp')
+        assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff')
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes)
+        for (const invalid of ['../package.json', '%2e%2e%2fsecret.webp', 'active.svg', 'file.html', 'missing.webp']) {
+          assert.equal((await request(invalid)).status, 404)
+        }
+      } finally {
+        try {
+          const created = await handle.stat()
+          const current = await lstat(file)
+          assert.ok(current.isFile() && current.dev === created.dev && current.ino === created.ino)
+          await unlink(file)
+        } finally { await handle.close() }
+      }
+    } finally {
+      const current = await lstat(dir)
+      assert.ok(current.isDirectory() && current.dev === directory.dev && current.ino === directory.ino)
+      await rmdir(dir)
     }
-  } finally { await unlink(path.join(uploadDirectory, name)) }
+  } finally {
+    if (previousDir === undefined) delete process.env.UPLOADS_DIR
+    else process.env.UPLOADS_DIR = previousDir
+    if (previousBucket === undefined) delete process.env.S3_BUCKET_NAME
+    else process.env.S3_BUCKET_NAME = previousBucket
+    await rmdir(root)
+  }
 })
