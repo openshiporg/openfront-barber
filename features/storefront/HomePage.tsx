@@ -9,7 +9,18 @@ const linkClass = 'inline-flex h-11 items-center justify-center rounded-md px-4 
 /** The barber's front page when one is set up; otherwise the sign-up page for a new barber. */
 export default async function HomePage() {
   const r = await keystoneClient<{ homeBusiness: Business | null }>(`query { homeBusiness }`)
-  const b = r.success ? r.data.homeBusiness : null
+  if (!r.success) {
+    return (
+      <main className="mx-auto grid min-h-screen max-w-xl content-center gap-6 px-4 py-12">
+        <h1 className="text-2xl font-semibold tracking-tight">Could not load the barber’s services.</h1>
+        <div className="flex flex-wrap gap-2">
+          <a href="/" className={`${linkClass} bg-foreground text-background`}>Try again</a>
+          <Link href="/dashboard" className={`${linkClass} border`}>Barber sign in</Link>
+        </div>
+      </main>
+    )
+  }
+  const b = r.data.homeBusiness
   if (!b) {
     return (
       <main className="mx-auto grid min-h-screen max-w-xl content-center gap-6 px-4 py-12">
