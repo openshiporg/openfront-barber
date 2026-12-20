@@ -11,21 +11,43 @@ const sum = (rows: Done['payments']) => rows.reduce((n, r) => n + r.amountCents 
 
 const crumbs = [{ type: 'link' as const, label: 'Dashboard', href: '/dashboard' }, { type: 'page' as const, label: 'Today' }]
 
-export default async function TodayPage() {
+type PageParams = { open?: string | string[]; completed?: string | string[] }
+function pageNumber(value: string | string[] | undefined) {
+  return typeof value === 'string' && /^[1-9]\d{0,6}$/.test(value) ? Number(value) : 1
+}
+
+function visitPage<T>(rows: T[], size: number, section: 'open' | 'completed', pages: Record<'open' | 'completed', number>) {
+  const current = pages[section]
+  const href = (page: number) => {
+    const next = { ...pages, [section]: page }
+    return `?open=${next.open}&completed=${next.completed}#${section}`
+  }
+  return {
+    rows: rows.slice(0, size),
+    previous: current > 1 ? href(current - 1) : null,
+    next: rows.length > size ? href(current + 1) : null,
+    first: current > 2 ? href(1) : null,
+    current,
+  }
+}
+
+export default async function TodayPage({ searchParams }: { searchParams?: Promise<PageParams> }) {
+  const params = await searchParams
+  const pages = { open: pageNumber(params?.open), completed: pageNumber(params?.completed) }
   const result = await keystoneClient<{ barberProfiles: Array<{ businessName: string; slug: string; timezone: string }>; appointments: Row[]; completed: Done[]; products: Array<{ id: string; name: string; priceCents: number; stock: number }> }>(`
-    query {
+    query($openSkip: Int!, $completedSkip: Int!) {
       barberProfiles { businessName slug timezone }
-      appointments(where: { status: { in: [requested, confirmed] } }, orderBy: { startsAt: asc }, take: 60) {
+      appointments(where: { status: { in: [requested, confirmed] } }, orderBy: [{ startsAt: asc }, { id: asc }], take: 61, skip: $openSkip) {
         id startsAt serviceNameSnapshot priceCents depositCents status paymentStatus source clientNotes
         client { fullName phone preferences }
       }
-      completed: appointments(where: { status: { equals: completed } }, orderBy: { startsAt: desc }, take: 15) {
+      completed: appointments(where: { status: { equals: completed } }, orderBy: [{ startsAt: desc }, { id: desc }], take: 16, skip: $completedSkip) {
         id startsAt serviceNameSnapshot paymentStatus client { fullName }
         payments(where: { status: { equals: paid } }) { kind amountCents productsCents tipCents method reason }
         productSales { id }
       }
       products(where: { active: { equals: true } }, orderBy: { name: asc }) { id name priceCents stock }
-    }`)
+    }`, { openSkip: (pages.open - 1) * 60, completedSkip: (pages.completed - 1) * 15 })
   const profile = result.success ? result.data.barberProfiles[0] : null
   if (!profile) {
     return (
@@ -40,17 +62,19 @@ export default async function TodayPage() {
   const tz = profile.timezone
   const day = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(iso))
   const time = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
-  const rows = result.success ? result.data.appointments : []
-  const completed = result.success ? result.data.completed : []
+  const active = visitPage(result.success ? result.data.appointments : [], 60, 'open', pages)
+  const rows = active.rows
+  const finished = visitPage(result.success ? result.data.completed : [], 15, 'completed', pages)
+  const completed = finished.rows
   const products = result.success ? result.data.products : []
   return (
     <PageContainer title="Today" breadcrumbs={crumbs}>
       <div className="flex min-w-0 flex-col gap-4 px-4 pb-24 md:px-6">
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold tracking-tight">Open appointments</h1>
+          <h1 id="open" className="scroll-mt-20 text-xl font-semibold tracking-tight">Open appointments</h1>
           <p className="text-sm text-muted-foreground">Your booking page: <Link className="underline" href={`/book/${profile.slug}`}>/book/{profile.slug}</Link></p>
         </div>
-        {!rows.length ? <p className="py-4 text-sm text-muted-foreground">No open appointments. Share your booking page or add one from Models → Appointments.</p> : (
+        {!rows.length ? <p className="py-4 text-sm text-muted-foreground">{active.previous ? 'No open appointments on this page.' : 'No open appointments. Share your booking page or add one from Models → Appointments.'}</p> : (
           <ul className="grid gap-3">
             {rows.map((a) => (
               <li key={a.id} className="grid min-w-0 gap-3 rounded-md border p-4">
@@ -66,9 +90,11 @@ export default async function TodayPage() {
             ))}
           </ul>
         )}
-        {completed.length ? (
+        <VisitLinks label="Open appointments" page={active} />
+        {completed.length || finished.previous ? (
           <div className="grid gap-3">
-            <h2 className="text-lg font-semibold tracking-tight">Completed visits</h2>
+            <h2 id="completed" className="scroll-mt-20 text-lg font-semibold tracking-tight">Completed visits</h2>
+            {!completed.length ? <p>No completed visits on this page.</p> : null}
             <ul className="grid gap-3">
               {completed.map((a) => {
                 const paid = sum(a.payments.filter((p) => p.kind !== 'refund')); const back = sum(a.payments.filter((p) => p.kind === 'refund'))
@@ -83,9 +109,23 @@ export default async function TodayPage() {
                 )
               })}
             </ul>
+            <VisitLinks label="Completed visits" page={finished} />
           </div>
         ) : null}
       </div>
     </PageContainer>
+  )
+}
+
+function VisitLinks({ label, page }: { label: string; page: ReturnType<typeof visitPage> }) {
+  if (!page.previous && !page.next) return null
+  const link = 'inline-flex min-h-11 items-center px-3 underline'
+  return (
+    <nav aria-label={label} className="flex flex-wrap items-center gap-2 text-sm">
+      {page.first && <Link href={page.first} prefetch={false} className={link}>First</Link>}
+      {page.previous && <Link href={page.previous} prefetch={false} className={link}>Previous</Link>}
+      <span aria-current="page">Page {page.current}</span>
+      {page.next && <Link href={page.next} prefetch={false} className={link}>Next</Link>}
+    </nav>
   )
 }
