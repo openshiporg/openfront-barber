@@ -16,25 +16,36 @@ export function BookingFlow({ slug, timezone, currency, maxAdvanceDays, services
   const today = useMemo(() => dateKey(new Date(), timezone), [timezone])
   const maxDate = useMemo(() => dateKey(new Date(Date.now() + maxAdvanceDays * 86_400_000), timezone), [maxAdvanceDays, timezone])
   const [date, setDate] = useState(today)
-  const [slots, setSlots] = useState<string[] | null>(null)
-  const [slot, setSlot] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pending, start] = useTransition()
   const service = services.find((s) => s.id === serviceId)
-
-  const [slotError, setSlotError] = useState('')
   const [attempt, retry] = useState(0)
+  // A round trip to the same day is a new lookup. Never display or select
+  // a previous response while waiting for the next effect to run.
+  const activeId = service?.id
+  const request = useMemo(() => activeId && date ? { slug, serviceId: activeId, date, attempt, timezone } : null,
+    [slug, activeId, date, attempt, timezone])
+  type Availability = { request: NonNullable<typeof request>; times: string[]; message: string }
+  const [response, setResponse] = useState<Availability | null>(null)
+  const [choice, setChoice] = useState<{ response: Availability; iso: string } | null>(null)
+  const current = response && response.request === request ? response : null
+  const slots = current?.times ?? null
+  const slotError = current?.message
+  const slot = choice && choice.response === current ? choice.iso : ''
+
   useEffect(() => {
+    if (!request) return
     let live = true
-    setSlots(null); setSlot('')
-    setSlotError('')
-    if (serviceId && date) loadSlots(slug, serviceId, date).then((r) => {
+    const fail = (message?: string | null) => {
+      if (live) setResponse({ request, times: [], message: message || 'Could not load times.' })
+    }
+    loadSlots(request.slug, request.serviceId, request.date).then((r) => {
       if (!live) return
-      if (r.success) setSlots(r.data ?? [])
-      else setSlotError(r.error || 'Could not load times.')
-    }).catch(() => { if (live) setSlotError('Could not load times.') })
+      if (r.success) setResponse({ request, times: r.data ?? [], message: '' })
+      else fail(r.error)
+    }).catch(() => fail())
     return () => { live = false }
-  }, [slug, serviceId, date, attempt])
+  }, [request])
 
   const time = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
 
@@ -67,12 +78,12 @@ export function BookingFlow({ slug, timezone, currency, maxAdvanceDays, services
       <Field label="Day"><input type="date" value={date} min={today} max={maxDate} onChange={(e) => setDate(e.target.value)} className={inputClass} required /></Field>
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">Time</legend>
-        {!serviceId || !date ? <p>Choose a service and day.</p> : slotError ? (
+        {!request ? <p>Choose a service and day.</p> : slotError ? (
           <div role="alert">{slotError} <Btn type="button" onClick={() => retry(v => v + 1)}>Try again</Btn></div>
         ) : slots === null ? <p role="status" className="text-sm text-muted-foreground">Loading times…</p> : slots.length === 0 ? <p className="text-sm text-muted-foreground">No times open this day. Try another day.</p> : (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
             {slots.map((iso) => (
-              <button key={iso} type="button" aria-pressed={slot === iso} onClick={() => setSlot(iso)} className={`h-11 rounded-md border text-sm tabular-nums ${slot === iso ? 'border-foreground bg-foreground text-background' : 'hover:bg-muted'}`}>{time(iso)}</button>
+              <button key={iso} type="button" aria-pressed={slot === iso} onClick={() => current && setChoice({ response: current, iso })} className={`h-11 rounded-md border text-sm tabular-nums ${slot === iso ? 'border-foreground bg-foreground text-background' : 'hover:bg-muted'}`}>{time(iso)}</button>
             ))}
           </div>
         )}
