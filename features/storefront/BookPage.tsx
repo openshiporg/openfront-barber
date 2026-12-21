@@ -7,14 +7,27 @@ import { ServiceList } from './ServiceList'
 
 export async function loadBusiness(slug: string) {
   const r = await keystoneClient<{ publicBusiness: Business | null }>(`query($s: String!) { publicBusiness(slug: $s) }`, { s: slug })
-  return r.success ? r.data.publicBusiness : null
+  // Only a successful, explicit null confirms the profile is missing.
+  const profile = r.success ? r.data?.publicBusiness : undefined
+  if (profile === null) return null
+  if (!profile || profile.slug !== slug || typeof profile.businessName !== 'string' || !Array.isArray(profile.services) || !Array.isArray(profile.hours)) return undefined
+  return profile
 }
 
 export default async function BookPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ service?: string }> }) {
   const { slug } = await params
   const { service } = await searchParams
   const b = await loadBusiness(slug)
-  if (!b) notFound()
+  if (b === null) notFound()
+  if (b === undefined) {
+    const query = typeof service === 'string' && service ? `?service=${encodeURIComponent(service)}` : ''
+    return (
+      <main className="mx-auto grid min-h-screen max-w-xl content-center gap-6 px-4 py-12">
+        <h1 className="text-2xl font-semibold tracking-tight">Barber profile unavailable</h1>
+        <a className="underline" href={`/book/${encodeURIComponent(slug)}${query}`}>Try again</a>
+      </main>
+    )
+  }
   return (
     <main className="mx-auto grid w-full max-w-3xl gap-8 px-4 py-8">
       <BusinessHeader b={b} />
