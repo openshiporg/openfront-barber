@@ -1,5 +1,6 @@
 import { PageContainer } from '@/features/dashboard/components/PageContainer'
 import { keystoneClient } from '@/features/dashboard/lib/keystoneClient'
+import { businessDateParts } from '@/features/shared/business-time'
 import { Notice, money } from '../lib/ui'
 import { TodayControls } from './TodayControls'
 import { RefundControls } from './RefundControls'
@@ -71,7 +72,11 @@ export default async function TodayPage({ searchParams }: { searchParams?: Promi
     )
   }
   const tz = profile.timezone
-  const day = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(iso))
+  // Both lists reach into other years, where a day and month alone could be either one.
+  const day = (iso: string) => {
+    const thisYear = businessDateParts(iso, tz).year === businessDateParts(new Date(), tz).year
+    return new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', year: thisYear ? undefined : 'numeric' }).format(new Date(iso))
+  }
   const time = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
   const active = visitPage(result.data.appointments, 60, 'open', pages)
   const rows = active.rows

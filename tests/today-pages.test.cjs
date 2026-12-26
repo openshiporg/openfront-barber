@@ -71,6 +71,7 @@ const mark = name => () => React.createElement('i', null, name)
 const show = async (file, answer, params = {}) => renderToStaticMarkup(await compile(file, {
   '@/features/dashboard/components/PageContainer': { PageContainer: ({ title, children }) => React.createElement('main', { title }, children) },
   '@/features/dashboard/lib/keystoneClient': { keystoneClient: async () => answer },
+  '@/features/shared/business-time': compile('features/shared/business-time.ts', {}),
   '../lib/ui': compile('features/platform/lib/ui.tsx', { '@/lib/utils': { cn: (...names) => names.filter(Boolean).join(' ') } }),
   'next/link': { __esModule: true, default: ({ prefetch, ...props }) => React.createElement('a', props) },
   './TodayControls': { TodayControls: mark('visit controls') }, './RefundControls': { RefundControls: mark('refund controls') },
@@ -104,4 +105,25 @@ test('an existing business still sees its visits and settings', async () => {
   assert.doesNotMatch(html, /role="alert"/)
   assert.match(await show(TODAY, loaded([shop])), /No open appointments\. Share/)
   assert.match(await show(SETTINGS, loaded([shop])), /North.*settings form/)
+})
+
+// Dates as staff read them, on a fixed day in the shop's own timezone.
+const dates = async (t, now, timezone, open, completed = []) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(now) })
+  const visit = (startsAt, i) => ({ id: String(i), startsAt, priceCents: 3000, depositCents: 0, status: 'confirmed', paymentStatus: 'unpaid', client: { fullName: 'Sam' }, payments: [], productSales: [] })
+  const html = await show(TODAY, loaded([{ ...shop, timezone }], { appointments: open.map(visit), completed: completed.map(visit) }))
+  t.mock.timers.reset()
+  return [...html.matchAll(/font-medium">([^·]+) · /g)].map(match => match[1])
+}
+test('visits in another year show it, in both lists; this year stays short', async t => {
+  assert.deepEqual(
+    await dates(t, '2026-12-26T17:00:00Z', 'America/New_York', ['2026-01-02T15:00:00Z', '2026-12-28T15:00:00Z', '2027-01-02T15:00:00Z'], ['2026-12-20T15:00:00Z', '2025-12-20T15:00:00Z']),
+    ['Fri, Jan 2', 'Mon, Dec 28', 'Sat, Jan 2, 2027', 'Sun, Dec 20', 'Sat, Dec 20, 2025'],
+  )
+})
+test('the year turns at midnight in the shop, not in UTC', async t => {
+  const eve = '2027-01-01T03:00:00Z', morning = '2027-01-01T15:00:00Z'
+  assert.deepEqual(await dates(t, '2027-01-01T02:00:00Z', 'America/New_York', [eve, morning]), ['Thu, Dec 31', 'Fri, Jan 1, 2027'])
+  assert.deepEqual(await dates(t, '2027-01-01T06:00:00Z', 'America/New_York', [eve, morning]), ['Thu, Dec 31, 2026', 'Fri, Jan 1'])
+  assert.deepEqual(await dates(t, '2026-12-31T15:00:00Z', 'Asia/Tokyo', ['2026-12-31T14:00:00Z', eve]), ['Thu, Dec 31, 2026', 'Fri, Jan 1'])
 })
