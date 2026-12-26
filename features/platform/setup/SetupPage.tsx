@@ -9,7 +9,18 @@ const crumbs = [{ type: 'link' as const, label: 'Dashboard', href: '/dashboard' 
 
 export default async function SetupPage() {
   const me = await keystoneClient<{ barberProfiles: Array<Settings & { slug: string }> }>(`query { barberProfiles { id businessName slug phone email location bio bookingOpen minNoticeHours maxAdvanceDays bufferMinutes cancellationWindowHours unpaidHoldHours } }`)
-  const profile = me.success ? me.data.barberProfiles[0] : null
+  // Only a successful read can show that there is no business yet.
+  if (!me.success) {
+    return (
+      <PageContainer title="Settings" breadcrumbs={crumbs}>
+        <div className="flex flex-col gap-4 px-4 pb-24 md:px-6">
+          <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+          <Notice tone="alert">Your business settings could not be loaded. <a className="underline" href="/dashboard/platform/setup">Try again</a></Notice>
+        </div>
+      </PageContainer>
+    )
+  }
+  const profile = me.data.barberProfiles[0]
   return (
     <PageContainer title={profile ? "Settings" : "Set up business"} breadcrumbs={crumbs}>
       <div className="flex flex-col gap-4 px-4 pb-24 md:px-6">

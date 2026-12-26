@@ -51,3 +51,57 @@ test('document matches stored schema; both controls connect to the route', async
   assert.match(src, /<VisitLinks label="Completed visits" page=\{finished\}/)
   assert.match(fs.readFileSync('app/dashboard/(admin)/platform/today/page.tsx','utf8'), /export default TodayPage/)
 })
+
+// The real Today and Settings pages as staff see them. Only the read, page chrome and child controls are stand-ins.
+const React = require('react')
+const { renderToStaticMarkup } = require('react-dom/server')
+const compile = (file, ports) => {
+  const { outputText } = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+  })
+  const out = {}
+  Function('exports', 'require', outputText)(out, id => {
+    if (id === 'react/jsx-runtime') return require(id)
+    assert.ok(Object.hasOwn(ports, id), id)
+    return ports[id]
+  })
+  return out
+}
+const mark = name => () => React.createElement('i', null, name)
+const show = async (file, answer, params = {}) => renderToStaticMarkup(await compile(file, {
+  '@/features/dashboard/components/PageContainer': { PageContainer: ({ title, children }) => React.createElement('main', { title }, children) },
+  '@/features/dashboard/lib/keystoneClient': { keystoneClient: async () => answer },
+  '../lib/ui': compile('features/platform/lib/ui.tsx', { '@/lib/utils': { cn: (...names) => names.filter(Boolean).join(' ') } }),
+  'next/link': { __esModule: true, default: ({ prefetch, ...props }) => React.createElement('a', props) },
+  './TodayControls': { TodayControls: mark('visit controls') }, './RefundControls': { RefundControls: mark('refund controls') },
+  './SetupForm': { SetupForm: mark('create business form') }, './SettingsForm': { SettingsForm: mark('settings form') },
+}).default({ searchParams: Promise.resolve(params) }))
+const TODAY = 'features/platform/today/TodayPage.tsx', SETTINGS = 'features/platform/setup/SetupPage.tsx'
+const failed = { success: false, error: 'internal diagnostic' }
+const loaded = (barberProfiles, rest) => ({ success: true, data: { barberProfiles, appointments: [], completed: [], products: [], ...rest } })
+const shop = { id: 'p', businessName: 'North', slug: 'north', timezone: 'UTC' }
+
+test('Today: a failed read offers a retry of the same pages, not business setup', async () => {
+  const html = await show(TODAY, failed, { open: '2', completed: '3' })
+  assert.match(html, /role="alert"[^>]*>Appointments could not be loaded/)
+  assert.match(html, /href="\?open=2&amp;completed=3"[^>]*>Try again/)
+  assert.doesNotMatch(html, /Set up|No open appointments|internal diagnostic/)
+})
+test('Settings: a failed read never shows the form that creates a business', async () => {
+  const html = await show(SETTINGS, failed)
+  assert.match(html, /role="alert"[^>]*>Your business settings could not be loaded/)
+  assert.match(html, /href="\/dashboard\/platform\/setup"[^>]*>Try again/)
+  assert.doesNotMatch(html, /create business form|Set up|settings form|internal diagnostic/)
+})
+test('a barber who really has no business is still taken through setup', async () => {
+  assert.match(await show(TODAY, loaded([])), /href="\/dashboard\/platform\/setup"[^>]*>Set up business/)
+  assert.match(await show(SETTINGS, loaded([])), /Set up your business.*create business form/)
+})
+test('an existing business still sees its visits and settings', async () => {
+  const visit = { id: 'a', startsAt: '2026-01-01T10:00:00Z', priceCents: 3000, depositCents: 0, status: 'confirmed', paymentStatus: 'unpaid', client: { fullName: 'Sam' } }
+  const html = await show(TODAY, loaded([shop], { appointments: [visit] }))
+  assert.match(html, /Sam.*visit controls/)
+  assert.doesNotMatch(html, /role="alert"/)
+  assert.match(await show(TODAY, loaded([shop])), /No open appointments\. Share/)
+  assert.match(await show(SETTINGS, loaded([shop])), /North.*settings form/)
+})

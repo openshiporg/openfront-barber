@@ -49,6 +49,17 @@ export default async function TodayPage({ searchParams }: { searchParams?: Promi
       products(where: { active: { equals: true } }, orderBy: { name: asc }) { id name priceCents stock }
     }`, { openSkip: (pages.open - 1) * 60, completedSkip: (pages.completed - 1) * 15 })
   const profile = result.success ? result.data.barberProfiles[0] : null
+  // A failed read does not mean the business is missing: never send an existing barber to setup.
+  if (!result.success) {
+    return (
+      <PageContainer title="Today" breadcrumbs={crumbs}>
+        <div className="flex flex-col gap-3 px-4 pb-24 md:px-6">
+          <h1 className="text-xl font-semibold tracking-tight">Today</h1>
+          <Notice tone="alert">Appointments could not be loaded. <a className="underline" href={`?open=${pages.open}&completed=${pages.completed}`}>Try again</a></Notice>
+        </div>
+      </PageContainer>
+    )
+  }
   if (!profile) {
     return (
       <PageContainer title="Today" breadcrumbs={crumbs}>
@@ -62,11 +73,11 @@ export default async function TodayPage({ searchParams }: { searchParams?: Promi
   const tz = profile.timezone
   const day = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(iso))
   const time = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
-  const active = visitPage(result.success ? result.data.appointments : [], 60, 'open', pages)
+  const active = visitPage(result.data.appointments, 60, 'open', pages)
   const rows = active.rows
-  const finished = visitPage(result.success ? result.data.completed : [], 15, 'completed', pages)
+  const finished = visitPage(result.data.completed, 15, 'completed', pages)
   const completed = finished.rows
-  const products = result.success ? result.data.products : []
+  const products = result.data.products
   return (
     <PageContainer title="Today" breadcrumbs={crumbs}>
       <div className="flex min-w-0 flex-col gap-4 px-4 pb-24 md:px-6">
