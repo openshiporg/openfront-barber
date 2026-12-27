@@ -87,13 +87,13 @@ export default async function TodayPage({ searchParams }: { searchParams?: Promi
     <PageContainer title="Today" breadcrumbs={crumbs}>
       <div className="flex min-w-0 flex-col gap-4 px-4 pb-24 md:px-6">
         <div className="flex flex-col gap-1">
-          <h1 id="open" className="scroll-mt-20 text-xl font-semibold tracking-tight">Open appointments</h1>
+          <h1 id="open" tabIndex={-1} className="scroll-mt-20 text-xl font-semibold tracking-tight">Open appointments</h1>
           <p className="text-sm text-muted-foreground">Your booking page: <Link className="underline" href={`/book/${profile.slug}`}>/book/{profile.slug}</Link></p>
         </div>
         {!rows.length ? <p className="py-4 text-sm text-muted-foreground">{active.previous ? 'No open appointments on this page.' : 'No open appointments. Share your booking page or add one from Models → Appointments.'}</p> : (
           <ul className="grid gap-3">
             {rows.map((a) => (
-              <li key={a.id} className="grid min-w-0 gap-3 rounded-md border p-4">
+              <li key={a.id} id={`visit-${a.id}`} tabIndex={-1} className="grid min-w-0 scroll-mt-20 gap-3 rounded-md border p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <p className="min-w-0 font-medium">{day(a.startsAt)} · {time(a.startsAt)} · {a.serviceNameSnapshot || 'Appointment'}</p>
                   <p className="text-sm tabular-nums">{money(a.priceCents)}{a.paymentStatus === 'deposit_paid' ? ` · ${money(a.depositCents)} deposit paid` : ''}</p>
