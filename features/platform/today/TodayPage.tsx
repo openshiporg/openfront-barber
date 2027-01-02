@@ -98,7 +98,7 @@ export default async function TodayPage({ searchParams }: { searchParams?: Promi
                   <p className="min-w-0 font-medium">{day(a.startsAt)} · {time(a.startsAt)} · {a.serviceNameSnapshot || 'Appointment'}</p>
                   <p className="text-sm tabular-nums">{money(a.priceCents)}{a.paymentStatus === 'deposit_paid' ? ` · ${money(a.depositCents)} deposit paid` : ''}</p>
                 </div>
-                <p className="text-sm text-muted-foreground">{a.client?.fullName || 'Client'}{a.client?.phone ? ` · ${a.client.phone}` : ''}{a.status === 'requested' ? ' · waiting on deposit' : ''}</p>
+                <p className="text-sm text-muted-foreground">{a.client?.fullName || 'Client'}{a.client?.phone ? ` · ${a.client.phone}` : ''}{a.status === 'requested' ? (a.paymentStatus === 'unpaid' && a.depositCents > 0 && a.source === 'online' ? ' · waiting on deposit' : ' · requested') : ''}</p>
                 {a.clientNotes ? <p className="text-sm">“{a.clientNotes}”</p> : null}
                 {a.client?.preferences ? <p className="text-sm text-muted-foreground">Remember: {a.client.preferences}</p> : null}
                 <TodayControls id={a.id} priceCents={a.priceCents} depositPaid={a.paymentStatus === 'deposit_paid'} products={products} />

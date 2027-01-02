@@ -46,7 +46,14 @@ for(const [query,expected] of [[{},[0,0]],[{open:'2',completed:'2'},[60,15]],[{o
 test('document matches stored schema; both controls connect to the route', async () => {
   const { buildSchema, validate, parse } = require('graphql')
   const {q} = await read({})
-  assert.deepEqual(validate(buildSchema(fs.readFileSync('schema.graphql','utf8')),parse(q)),[])
+  const document = parse(q)
+  assert.deepEqual(validate(buildSchema(fs.readFileSync('schema.graphql','utf8')),document),[])
+  const operation = document.definitions.find(node => node.kind === 'OperationDefinition')
+  const open = operation.selectionSet.selections.find(field => field.name?.value === 'appointments' && !field.alias)
+  const names = open.selectionSet.selections.filter(field => field.kind === 'Field' && !field.alias).map(field => field.name.value)
+  for (const field of ['status', 'paymentStatus', 'source', 'depositCents']) {
+    assert.ok(names.includes(field), `Missing open appointment field for deposit label: ${field}`)
+  }
   assert.match(src, /<VisitLinks label="Open appointments" page=\{active\}/)
   assert.match(src, /<VisitLinks label="Completed visits" page=\{finished\}/)
   assert.match(fs.readFileSync('app/dashboard/(admin)/platform/today/page.tsx','utf8'), /export default TodayPage/)
@@ -105,6 +112,29 @@ test('an existing business still sees its visits and settings', async () => {
   assert.doesNotMatch(html, /role="alert"/)
   assert.match(await show(TODAY, loaded([shop])), /No open appointments\. Share/)
   assert.match(await show(SETTINGS, loaded([shop])), /North.*settings form/)
+})
+
+test('Today: only unpaid online requests with a positive deposit are waiting for one', async () => {
+  for (const [source, depositCents, paymentStatus, status, suffix] of [
+    ['phone', 0, 'unpaid', 'requested', ' · requested'],
+    ['walk_in', 0, 'unpaid', 'requested', ' · requested'],
+    ['phone', 500, 'unpaid', 'requested', ' · requested'],
+    ['walk_in', 500, 'unpaid', 'requested', ' · requested'],
+    ['online', 0, 'unpaid', 'requested', ' · requested'],
+    ['online', 500, 'deposit_paid', 'requested', ' · requested'],
+    ['online', 500, 'paid', 'requested', ' · requested'],
+    ['online', 500, 'unpaid', 'requested', ' · waiting on deposit'],
+    ['online', 1, 'unpaid', 'requested', ' · waiting on deposit'],
+    ['online', 500, 'unpaid', 'confirmed', ''],
+    ['phone', 0, 'unpaid', 'confirmed', ''],
+  ]) {
+    const visit = { id: 'v', startsAt: '2026-01-01T10:00:00Z', priceCents: 3000, source, depositCents, paymentStatus, status, client: { fullName: 'Sam', phone: '555' } }
+    const html = await show(TODAY, loaded([shop], { appointments: [visit] }))
+    assert.ok(html.includes('Sam · 555' + suffix + '</p>'), JSON.stringify(visit))
+    assert.equal(html.includes('deposit paid'), paymentStatus === 'deposit_paid')
+    assert.match(html, /id="visit-v"[^>]*tabindex="-1"/i)
+    assert.match(html, /visit controls/)
+  }
 })
 
 // Dates as staff read them, on a fixed day in the shop's own timezone.
